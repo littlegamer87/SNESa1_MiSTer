@@ -13,6 +13,7 @@ set_global_assignment -name VHDL_FILE rtl/SNES.vhd
 set_global_assignment -name VERILOG_FILE rtl/main.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/cheatcodes.sv
 set_global_assignment -name VHDL_FILE rtl/bram.vhd
+set_global_assignment -name VHDL_FILE rtl/mlab.vhd
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/ddram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/sdram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/ioport.sv
@@ -24,5 +25,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/savestates_regs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/savestates_map.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/savestates_sa1.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/savestate_ui.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/sni.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/uart.sv
 set_global_assignment -name SDC_FILE SNESa1.sdc
 set_global_assignment -name SYSTEMVERILOG_FILE SNESa1.sv

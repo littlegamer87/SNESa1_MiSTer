@@ -110,6 +110,9 @@ signal SA1_IRAM_WE			: std_logic;
 signal SA1_BWRAM_WAIT		: std_logic;
 signal SA1_IRAM_WAIT			: std_logic;
 signal SA1_MMIO_READ			: std_logic;
+signal SNES_MMIO_READ		: std_logic;
+signal EMU_SNES_WR			: std_logic;
+signal EMU_SNES_RD			: std_logic;
 signal SA1_MMIO_WRITE		: std_logic;
 signal SNES_MMIO_WRITE		: std_logic;
 signal SNES_ROM_EN			: std_logic;
@@ -187,6 +190,8 @@ signal DIVQ						: std_logic_vector(15 downto 0);
 signal DIVR						: std_logic_vector(15 downto 0);
 signal MATH_CLK_CNT			: unsigned(2 downto 0);
 signal MATH_REQ				: std_logic;
+signal DIV_CLK_CNT			: unsigned(2 downto 0);
+signal EMU_INIT				: std_logic;
 
 -- IO Registers
 signal SMSG						: std_logic_vector(3 downto 0);
@@ -623,6 +628,7 @@ BWRAM_OE_N <= '0'									                        when ENABLE = '0' else
 				  '0'									                        when DMA_SRC_BWRAM_SEL = '1' and DMA_BWRAM_WAIT = '0' else 
 				  DMA_EN								                        when DMA_DST_BWRAM_SEL = '1' and DMA_BWRAM_WAIT = '0' else 
 				  P65_WR								                        when SA1_BWRAM_SEL = '1' and SA1_BWRAM_VALID = '1' else 
+				  '0'									                        when SA1_BWRAM_SEL = '1' and SA1_BWRAM_VALID = '0' else 
 				  '1';
 
 --IRAM
@@ -795,33 +801,46 @@ begin
 						CC1DMA_EXEC <= CC1DMA_SEL;
 					when x"37" =>
 						DDA(17 downto 16) <= SNES_DI(1 downto 0);
-					--	Illegal actions on real hw below, should be accessed by SA1 and not CPU
-					when x"0B" =>							--CIC (DMA IRQ Ack)
-						if (EMUMODE = '1') then
-							if SNES_DI(5) = '1' then
-								DMA_IRQ_FLAG <= '0';
-							end if;
-						end if;
-					when x"30" =>							--DCNT
-						if (EMUMODE = '1') then
-							DMASD <= SNES_DI(1 downto 0);
-							DMADD <= SNES_DI(2);
-							CDSEL <= SNES_DI(4);
-							CDEN <= SNES_DI(5);
-							DPRIO <= SNES_DI(6);
-							DMAEN <= SNES_DI(7);
-							if SNES_DI(7) = '0' then
-								CCDMA_RW <= '0';
-								CC_BPP <= (others => '0');
-								CC_TILE_Y <= (others => '0');
-								CC_TILE_N <= (others => '0');
-								DMA_RUN <= '0';
-							end if;
-						end if;
 					when others => null;
 				end case;
 			elsif SNES_CCDMA_IRAM_ACCESS = '1' and CC1_SNES_BWRAM_MASK = "000000" and SS_BUSY = '0' then
 				DMA_RUN <= CC1DMA_SEL;
+			end if;
+
+			if EMU_SNES_WR = '1' then				--EMUMODE: SNES writes to SA-1-only DMA registers
+				case SNES_A(7 downto 0) is
+					when x"0B" =>							--CIC (DMA IRQ Ack)
+						if SNES_DI(5) = '1' then
+							DMA_IRQ_FLAG <= '0';
+						end if;
+					when x"30" =>							--DCNT
+						DMASD <= SNES_DI(1 downto 0);
+						DMADD <= SNES_DI(2);
+						CDSEL <= SNES_DI(4);
+						CDEN <= SNES_DI(5);
+						DPRIO <= SNES_DI(6);
+						DMAEN <= SNES_DI(7);
+						if SNES_DI(7) = '0' then
+							CCDMA_RW <= '0';
+							CC_BPP <= (others => '0');
+							CC_TILE_Y <= (others => '0');
+							CC_TILE_N <= (others => '0');
+							DMA_RUN <= '0';
+						end if;
+					when x"38" =>							--DTC
+						DTC(7 downto 0) <= SNES_DI;
+					when x"39" =>
+						DTC(15 downto 8) <= SNES_DI;
+					when others => null;
+				end case;
+
+				if SNES_A(7 downto 4) = x"4" then		--BRF $2240-$224F
+					BRF(to_integer(unsigned(SNES_A(3 downto 0)))) <= SNES_DI;
+					if SNES_A(2 downto 0) = "111" then	--$2247/$224F start CC2 DMA
+						CCDMA_RW <= '1';
+						DMA_RUN <= CC2DMA_SEL;
+					end if;
+				end if;
 			end if;
 		end if;
 			
@@ -1142,6 +1161,43 @@ begin
 				end if;
 			end if;
 		end if;
+
+		if ENABLE = '1' and VBP_RUN = '0' then	--EMUMODE: SNES access to the variable-length bit registers
+			if EMU_SNES_WR = '1' then
+				case SNES_A(7 downto 0) is
+					when x"58" =>							--VBD
+						VB <= SNES_DI(3 downto 0);
+						HL <= SNES_DI(7);
+						if SNES_DI(7) = '0' then
+							NEW_VBIT := "0"&VBIT + unsigned(not (SNES_DI(0) or SNES_DI(1) or SNES_DI(2) or SNES_DI(3))&SNES_DI(3 downto 0));
+							VBIT <= NEW_VBIT(3 downto 0);
+							if NEW_VBIT(4) = '1' then
+								VDA <= std_logic_vector( unsigned(VDA) + 2 );
+								VBP_BUF <= x"0000" & VBP_BUF(31 downto 16);
+								VBP_RUN <= '1';
+							end if;
+						end if;
+					when x"59" =>							--VDA
+						VDA(7 downto 0) <= SNES_DI;
+					when x"5A" =>
+						VDA(15 downto 8) <= SNES_DI;
+					when x"5B" =>
+						VDA(23 downto 16) <= SNES_DI;
+						VBIT <= (others => '0');
+						VBP_RUN <= '1';
+						VBP_PRELOAD <= '1';
+					when others => null;
+				end case;
+			elsif EMU_SNES_RD = '1' and SNES_A(7 downto 0) = x"0D" and HL = '1' then	--VDP Msb, auto-increment
+				NEW_VBIT := "0"&VBIT + unsigned(not (VB(0) or VB(1) or VB(2) or VB(3))&VB(3 downto 0));
+				VBIT <= NEW_VBIT(3 downto 0);
+				if NEW_VBIT(4) = '1' then
+					VDA <= std_logic_vector( unsigned(VDA) + 2 );
+					VBP_BUF <= x"0000" & VBP_BUF(31 downto 16);
+					VBP_RUN <= '1';
+				end if;
+			end if;
+		end if;
 	end if;
 end process;
 
@@ -1152,6 +1208,13 @@ VDP <= std_logic_vector( resize(unsigned(VBP_BUF) srl to_integer(VBIT), VDP'leng
 SNES_MMIO_WRITE <= SNES_MMIO_WRITE_ACCESS and not SNES_WR_N and SYSCLKF_CE;
 SA1_MMIO_WRITE <= SA1_MMIO_WRITE_ACCESS and P65_WR;
 SA1_MMIO_READ <= SA1_MMIO_READ_ACCESS and P65_RD;
+SNES_MMIO_READ <= SNES_MMIO_READ_ACCESS and not SNES_RD_N and SYSCLKF_CE;
+
+-- EMUMODE: the SNES CPU may also write the SA-1-only registers ($2209-$225B)
+-- and read the SA-1 status registers ($2301-$230D), like emulators allow.
+-- Not possible on real hardware. Kept out of save state transfers.
+EMU_SNES_WR <= EMUMODE and SNES_MMIO_WRITE and not SS_BUSY;
+EMU_SNES_RD <= EMUMODE and SNES_MMIO_READ and not SS_BUSY;
 
 process( RST_N, CLK )
 variable SUM : signed(40 downto 0);
@@ -1184,6 +1247,10 @@ begin
 		FBMAP <= '0';
 		BMAPS <= (others => '0');
 		BBF <= '0';
+		CIWP <= (others => '0');
+		SIWP <= (others => '0');
+		SBWE <= (others => '0');
+		CBWE <= (others => '0');
 		BWPA <= (others => '1');
 		AM <= (others => '0');
 		MOF <= '0';
@@ -1206,20 +1273,29 @@ begin
 		
 		MATH_REQ <= '0';
 		MATH_CLK_CNT <= (others => '0');
+		DIV_CLK_CNT <= (others => '0');
+		EMU_INIT <= '1';
 
-		if (EMUMODE = '0') then
-			CIWP <= (others => '0');
-			SIWP <= (others => '0');
-			SBWE <= (others => '0');
-			CBWE <= (others => '0');
-		else
+	elsif rising_edge(CLK) then
+		-- One-shot on the first clock after reset: apply the EMUMODE power-on
+		-- defaults (write protection off). Done synchronously so the async
+		-- reset only loads constants.
+		EMU_INIT <= '0';
+		if EMU_INIT = '1' and EMUMODE = '1' then
 			CIWP <= (others => '1');
 			SIWP <= (others => '1');
 			SBWE <= x"80";
 			CBWE <= x"80";
 		end if;
 
-	elsif rising_edge(CLK) then
+		-- CLK cycles since MATH_REQ rose. SA1DIV runs on every CLK and its
+		-- result is valid once this reaches 5.
+		if MATH_REQ = '0' then
+			DIV_CLK_CNT <= (others => '0');
+		elsif DIV_CLK_CNT /= 7 then
+			DIV_CLK_CNT <= DIV_CLK_CNT + 1;
+		end if;
+
 		if ENABLE = '1' then
 			if SNES_MMIO_WRITE = '1' then			--SNES Port Write
 				case SNES_A(7 downto 0) is
@@ -1233,7 +1309,7 @@ begin
 						if SNES_DI(4) = '1' then
 							SA1_NMI_FLAG <= '1';
 						end if;
-						if SNES_DI(5) = '1' then
+						if SNES_DI(5) = '1' and EMUMODE = '0' then	--EMUMODE keeps I-RAM writable
 							CIWP <= (others => '0');
 						end if;
 					when x"01" =>						--SIE
@@ -1275,101 +1351,16 @@ begin
 						BWPA <= SNES_DI;
 					when x"29" =>						--SIWP
 						SIWP <= SNES_DI;
-					--	Illegal actions on real hw below, should be accessed by SA1 and not CPU
-					when x"09" =>						--SCNT
-						if (EMUMODE = '1') then
-							CMSG <= SNES_DI(3 downto 0);
-							NMISEL <= SNES_DI(4);
-							IRQSEL <= SNES_DI(6);
-							if SNES_DI(7) = '1' then
-								SNES_IRQ_FLAG <= '1';
-							end if;
-						end if;
-					when x"0A" =>						--CIE
-						if (EMUMODE = '1' and SS_BUSY = '0') then
-							SA1_NMI_EN <= SNES_DI(4);
-							DMA_IRQ_EN <= SNES_DI(5);
-							TM_IRQ_EN <= SNES_DI(6);
-							SA1_IRQ_EN <= SNES_DI(7);
-						end if;
+						
+					--it's contrary to the documentation, but some SMW hacks write inerrupt vectors here!
 					when x"0C" =>						--SNV
-						if (EMUMODE = '1') then
-							SNV(7 downto 0) <= SNES_DI;
-						end if;
+						SNV(7 downto 0) <= SNES_DI;
 					when x"0D" =>
-						if (EMUMODE = '1') then
-							SNV(15 downto 8) <= SNES_DI;
-						end if;
+						SNV(15 downto 8) <= SNES_DI;
 					when x"0E" =>						--SIV
-						if (EMUMODE = '1') then
-							SIV(7 downto 0) <= SNES_DI;
-						end if;
+						SIV(7 downto 0) <= SNES_DI;
 					when x"0F" =>
-						if (EMUMODE = '1') then
-							SIV(15 downto 8) <= SNES_DI;
-						end if;
-					when x"10" =>						--TMC
-						if (EMUMODE = '1') then
-							HVEN <= SNES_DI(1 downto 0);
-							TMMODE <= SNES_DI(7);
-						end if;
-					when x"12" =>						--HCNT
-						if (EMUMODE = '1') then
-							HCNT(7 downto 0) <= SNES_DI;
-						end if;
-					when x"13" =>
-						if (EMUMODE = '1') then
-							HCNT(8) <= SNES_DI(0);
-						end if;
-					when x"14" =>						--VCNT
-						if (EMUMODE = '1') then
-							VCNT(7 downto 0) <= SNES_DI;
-						end if;
-					when x"15" =>
-						if (EMUMODE = '1') then
-							VCNT(8) <= SNES_DI(0);
-						end if;
-					when x"25" =>						--BMAP
-						if (EMUMODE = '1') then
-							BMAP <= SNES_DI(6 downto 0) ;
-							SBW46 <= SNES_DI(7);
-						end if;
-					when x"27" =>						--CBWE
-						if (EMUMODE = '1') then
-							CBWE <= SNES_DI;
-						end if;
-					when x"2A" =>						--CIWP
-						if (EMUMODE = '1') then
-							CIWP <= SNES_DI;
-						end if;
-					when x"3F" =>						--BBF
-						if (EMUMODE = '1') then
-							BBF <= SNES_DI(7);
-						end if;
-					when x"50" =>						--MCNT
-						if (EMUMODE = '1') then
-							AM <= SNES_DI(1 downto 0);
-							if SNES_DI(1) = '1' then
-								MR <= (others => '0');
-							end if;
-						end if;
-					when x"51" =>						--MA
-						if (EMUMODE = '1') then
-							MA(7 downto 0) <= SNES_DI;
-						end if;
-					when x"52" =>
-						if (EMUMODE = '1') then
-							MA(15 downto 8) <= SNES_DI;
-						end if;
-					when x"53" =>						--MB
-						if (EMUMODE = '1') then
-							MB(7 downto 0) <= SNES_DI;
-						end if;
-					when x"54" =>
-						if (EMUMODE = '1') then
-							MB(15 downto 8) <= SNES_DI;
-							MATH_REQ <= '1';
-						end if;
+						SIV(15 downto 8) <= SNES_DI;
 					when others => null;
 				end case;
 
@@ -1383,6 +1374,71 @@ begin
 					end case;
 				end if;
 			end if;
+
+			if EMU_SNES_WR = '1' then				--EMUMODE: SNES writes to SA-1-only registers
+				case SNES_A(7 downto 0) is
+					when x"09" =>						--SCNT
+						CMSG <= SNES_DI(3 downto 0);
+						NMISEL <= SNES_DI(4);
+						IRQSEL <= SNES_DI(6);
+						if SNES_DI(7) = '1' then
+							SNES_IRQ_FLAG <= '1';
+						end if;
+					when x"0A" =>						--CIE
+						SA1_NMI_EN <= SNES_DI(4);
+						DMA_IRQ_EN <= SNES_DI(5);
+						TM_IRQ_EN <= SNES_DI(6);
+						SA1_IRQ_EN <= SNES_DI(7);
+					when x"0B" =>						--CIC (bit 5 is in the DMA process)
+						if SNES_DI(4) = '1' then
+							SA1_NMI_FLAG <= '0';
+						end if;
+						if SNES_DI(6) = '1' then
+							TM_IRQ_FLAG <= '0';
+						end if;
+						if SNES_DI(7) = '1' then
+							SA1_IRQ_FLAG <= '0';
+						end if;
+					when x"10" =>						--TMC
+						HVEN <= SNES_DI(1 downto 0);
+						TMMODE <= SNES_DI(7);
+					when x"12" =>						--HCNT
+						HCNT(7 downto 0) <= SNES_DI;
+					when x"13" =>
+						HCNT(8) <= SNES_DI(0);
+					when x"14" =>						--VCNT
+						VCNT(7 downto 0) <= SNES_DI;
+					when x"15" =>
+						VCNT(8) <= SNES_DI(0);
+					when x"25" =>						--BMAP
+						BMAP <= SNES_DI(6 downto 0);
+						SBW46 <= SNES_DI(7);
+					when x"27" =>						--CBWE
+						CBWE <= SNES_DI;
+					when x"2A" =>						--CIWP
+						CIWP <= SNES_DI;
+					when x"3F" =>						--BBF
+						BBF <= SNES_DI(7);
+					when x"50" =>						--MCNT
+						AM <= SNES_DI(1 downto 0);
+						if SNES_DI(1) = '1' then
+							MR <= (others => '0');
+						end if;
+					when x"51" =>						--MA
+						MA(7 downto 0) <= SNES_DI;
+					when x"52" =>
+						MA(15 downto 8) <= SNES_DI;
+					when x"53" =>						--MB
+						MB(7 downto 0) <= SNES_DI;
+					when x"54" =>
+						MB(15 downto 8) <= SNES_DI;
+						MATH_REQ <= '1';
+					when others => null;
+				end case;
+			elsif EMU_SNES_RD = '1' and SNES_A(7 downto 0) = x"02" then	--HCR Lsb read latches H/V
+				HCR <= std_logic_vector(H_CNT);
+				VCR <= std_logic_vector(V_CNT);
+			end if;
 		end if;
 		
 		if EN = '1' then
@@ -1395,35 +1451,36 @@ begin
 			end if;
 			
 			if MATH_REQ = '1' then
-				if EMUMODE = '0' then
-					MATH_CLK_CNT <= MATH_CLK_CNT + 1;
-				end if;
-
-				if AM(1) = '0' and (MATH_CLK_CNT = 5-1 or EMUMODE = '1') then
+				MATH_CLK_CNT <= MATH_CLK_CNT + 1;
+				-- EMUMODE: multiply/MAC finish on the next cycle, division as soon as
+				-- the sequential divider has a result (DIV_CLK_CNT), not after 5 cycles.
+				if AM(1) = '0' and (MATH_CLK_CNT = 5-1 or
+				                    (EMUMODE = '1' and (AM(0) = '0' or DIV_CLK_CNT >= 5))) then
 					if AM(0) = '0' then
 						MR(39 downto 0) <= x"00" & MULR;
 						MB <= (others => '0');
 					else
-						if MB = x"0000" then
-							MR(39 downto 0) <= (others => '0');
+						if EMUMODE = '0' then
+							MR(39 downto 0) <= x"00" & DIVR & DIVQ;	-- hw: truncated division, SA1DIV models the div/0 quirk
+						elsif MB = x"0000" then
+							MR(39 downto 0) <= (others => '0');		-- emulators return 0 on div/0
+						elsif MA(15) = '1' and DIVR /= x"0000" then
+							-- emulators use floored division: remainder always positive
+							MR(39 downto 0) <= x"00" & std_logic_vector(unsigned(MB) - unsigned(DIVR)) & std_logic_vector(unsigned(DIVQ) - 1);
 						else
 							MR(39 downto 0) <= x"00" & DIVR & DIVQ;
 						end if;
 						MA <= (others => '0');
 						MB <= (others => '0');
 					end if;
-					if EMUMODE = '0' then
-						MATH_CLK_CNT <= (others => '0');
-					end if;
+					MATH_CLK_CNT <= (others => '0');
 					MATH_REQ <= '0';
 				elsif AM(1) = '1' and (MATH_CLK_CNT = 6-1 or EMUMODE = '1') then
 					SUM := resize(signed(MR), SUM'length) + resize(signed(MULR), SUM'length);
 					MR <= std_logic_vector(SUM(39 downto 0));
 					MOF <= SUM(40);
 					MB <= (others => '0');
-					if EMUMODE = '0' then
-						MATH_CLK_CNT <= (others => '0');
-					end if;
+					MATH_CLK_CNT <= (others => '0');
 					MATH_REQ <= '0';
 				end if;
 			end if;
@@ -1585,88 +1642,28 @@ begin
 		case SNES_A(7 downto 0) is
 			when x"00" =>						--CCNT
 				SNES_DO <= SNES_IRQ_FLAG & IRQSEL & CDMA_IRQ_FLAG & NMISEL & CMSG;
-			-- Registers below should be read by SA1, not the CPU
-			when x"01" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= SA1_IRQ_FLAG & TM_IRQ_FLAG & DMA_IRQ_FLAG & SA1_NMI_FLAG & SMSG;
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"02" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= std_logic_vector(H_CNT(7 downto 0));
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"03" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= "0000000" & HCR(8);
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"04" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= VCR(7 downto 0);
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"05" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= "0000000" & VCR(8);
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"06" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= MR(7 downto 0);
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"07" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= MR(15 downto 8);
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"08" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= MR(23 downto 16);
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"09" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= MR(31 downto 24);
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"0A" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= MR(39 downto 32);
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"0B" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= MOF & "0000000";	--OF
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"0C" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= VDP(7 downto 0);
-				else
-					SNES_DO <= OPENBUS;
-				end if;
-			when x"0D" =>
-				if (EMUMODE = '1') then
-					SNES_DO <= VDP(15 downto 8);
-				else
-					SNES_DO <= OPENBUS;
-				end if;
 			when others => 
 				SNES_DO <= OPENBUS;
 		end case;
+
+		if EMUMODE = '1' then						--EMUMODE: SNES reads of the SA-1 status registers
+			case SNES_A(7 downto 0) is
+				when x"01" => SNES_DO <= SA1_IRQ_FLAG & TM_IRQ_FLAG & DMA_IRQ_FLAG & SA1_NMI_FLAG & SMSG;
+				when x"02" => SNES_DO <= std_logic_vector(H_CNT(7 downto 0));
+				when x"03" => SNES_DO <= "0000000" & HCR(8);
+				when x"04" => SNES_DO <= VCR(7 downto 0);
+				when x"05" => SNES_DO <= "0000000" & VCR(8);
+				when x"06" => SNES_DO <= MR(7 downto 0);
+				when x"07" => SNES_DO <= MR(15 downto 8);
+				when x"08" => SNES_DO <= MR(23 downto 16);
+				when x"09" => SNES_DO <= MR(31 downto 24);
+				when x"0A" => SNES_DO <= MR(39 downto 32);
+				when x"0B" => SNES_DO <= MOF & "0000000";	--OF
+				when x"0C" => SNES_DO <= VDP(7 downto 0);
+				when x"0D" => SNES_DO <= VDP(15 downto 8);
+				when others => null;
+			end case;
+		end if;
 	elsif SNES_IRAM_ACCESS = '1' or 													--I-RAM 00h-3Fh/80h-BFh:3000h-37FFh
 			SNES_CCDMA_IRAM_ACCESS = '1' then										--CC1 SNES DMA BW-RAM 40h-4Fh:0000h-FFFFh
 		SNES_DO <= IRAM_DO;
@@ -1692,11 +1689,13 @@ port map (
 
 DIV: entity work.SA1DIV
 port map (
+	clock    => CLK,
+	run      => MATH_REQ,
 	numer		=> MA,
 	denom		=> MB,
 	quotient	=> DIVQ,
 	remain	=> DIVR
-); 
+);
 
 
 -- H/V Counters
@@ -1720,7 +1719,7 @@ begin
 						when others => null;
 					end case;
 				end if;
-			elsif ((SA1_MMIO_WRITE = '1' and P65_A(7 downto 0) = x"11") or (EMUMODE = '1' and SNES_MMIO_WRITE = '1' and SNES_A(7 downto 0) = x"11")) then
+			elsif ((SA1_MMIO_WRITE = '1' and P65_A(7 downto 0) = x"11") or (EMU_SNES_WR = '1' and SNES_A(7 downto 0) = x"11")) then
 				H_CNT <= (others => '0');  -- CTR
 				V_CNT <= (others => '0');
 			elsif DOT_CLK = '1' then

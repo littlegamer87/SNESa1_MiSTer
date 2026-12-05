@@ -20,159 +20,7 @@
 
 module emu
 (
-	//Master input clock
-	input         CLK_50M,
-
-	//Async reset from top-level module.
-	//Can be used as initial reset.
-	input         RESET,
-
-	//Must be passed to hps_io module
-	inout  [48:0] HPS_BUS,
-
-	//Base video clock. Usually equals to CLK_SYS.
-	output        CLK_VIDEO,
-
-	//Multiple resolutions are supported using different CE_PIXEL rates.
-	//Must be based on CLK_VIDEO
-	output        CE_PIXEL,
-
-	//Video aspect ratio for HDMI. Most retro systems have ratio 4:3.
-	//if VIDEO_ARX[12] or VIDEO_ARY[12] is set then [11:0] contains scaled size instead of aspect ratio.
-	output [12:0] VIDEO_ARX,
-	output [12:0] VIDEO_ARY,
-
-	output  [7:0] VGA_R,
-	output  [7:0] VGA_G,
-	output  [7:0] VGA_B,
-	output        VGA_HS,
-	output        VGA_VS,
-	output        VGA_DE,    // = ~(VBlank | HBlank)
-	output        VGA_F1,
-	output [1:0]  VGA_SL,
-	output        VGA_SCALER, // Force VGA scaler
-	output        VGA_DISABLE, // analog out is off
-
-	input  [11:0] HDMI_WIDTH,
-	input  [11:0] HDMI_HEIGHT,
-	output        HDMI_FREEZE,
-	output        HDMI_BLACKOUT,
-	output        HDMI_BOB_DEINT,
-
-`ifdef MISTER_FB
-	// Use framebuffer in DDRAM
-	// FB_FORMAT:
-	//    [2:0] : 011=8bpp(palette) 100=16bpp 101=24bpp 110=32bpp
-	//    [3]   : 0=16bits 565 1=16bits 1555
-	//    [4]   : 0=RGB  1=BGR (for 16/24/32 modes)
-	//
-	// FB_STRIDE either 0 (rounded to 256 bytes) or multiple of pixel size (in bytes)
-	output        FB_EN,
-	output  [4:0] FB_FORMAT,
-	output [11:0] FB_WIDTH,
-	output [11:0] FB_HEIGHT,
-	output [31:0] FB_BASE,
-	output [13:0] FB_STRIDE,
-	input         FB_VBL,
-	input         FB_LL,
-	output        FB_FORCE_BLANK,
-
-`ifdef MISTER_FB_PALETTE
-	// Palette control for 8bit modes.
-	// Ignored for other video modes.
-	output        FB_PAL_CLK,
-	output  [7:0] FB_PAL_ADDR,
-	output [23:0] FB_PAL_DOUT,
-	input  [23:0] FB_PAL_DIN,
-	output        FB_PAL_WR,
-`endif
-`endif
-
-	output        LED_USER,  // 1 - ON, 0 - OFF.
-
-	// b[1]: 0 - LED status is system status OR'd with b[0]
-	//       1 - LED status is controled solely by b[0]
-	// hint: supply 2'b00 to let the system control the LED.
-	output  [1:0] LED_POWER,
-	output  [1:0] LED_DISK,
-
-	// I/O board button press simulation (active high)
-	// b[1]: user button
-	// b[0]: osd button
-	output  [1:0] BUTTONS,
-
-	input         CLK_AUDIO, // 24.576 MHz
-	output [15:0] AUDIO_L,
-	output [15:0] AUDIO_R,
-	output        AUDIO_S,   // 1 - signed audio samples, 0 - unsigned
-	output  [1:0] AUDIO_MIX, // 0 - no mix, 1 - 25%, 2 - 50%, 3 - 100% (mono)
-
-	//ADC
-	inout   [3:0] ADC_BUS,
-
-	//SD-SPI
-	output        SD_SCK,
-	output        SD_MOSI,
-	input         SD_MISO,
-	output        SD_CS,
-	input         SD_CD,
-
-	//High latency DDR3 RAM interface
-	//Use for non-critical time purposes
-	output        DDRAM_CLK,
-	input         DDRAM_BUSY,
-	output  [7:0] DDRAM_BURSTCNT,
-	output [28:0] DDRAM_ADDR,
-	input  [63:0] DDRAM_DOUT,
-	input         DDRAM_DOUT_READY,
-	output        DDRAM_RD,
-	output [63:0] DDRAM_DIN,
-	output  [7:0] DDRAM_BE,
-	output        DDRAM_WE,
-
-	//SDRAM interface with lower latency
-	output        SDRAM_CLK,
-	output        SDRAM_CKE,
-	output [12:0] SDRAM_A,
-	output  [1:0] SDRAM_BA,
-	inout  [15:0] SDRAM_DQ,
-	output        SDRAM_DQML,
-	output        SDRAM_DQMH,
-	output        SDRAM_nCS,
-	output        SDRAM_nCAS,
-	output        SDRAM_nRAS,
-	output        SDRAM_nWE,
-
-`ifdef MISTER_DUAL_SDRAM
-	//Secondary SDRAM
-	//Set all output SDRAM_* signals to Z ASAP if SDRAM2_EN is 0
-	input         SDRAM2_EN,
-	output        SDRAM2_CLK,
-	output [12:0] SDRAM2_A,
-	output  [1:0] SDRAM2_BA,
-	inout  [15:0] SDRAM2_DQ,
-	output        SDRAM2_nCS,
-	output        SDRAM2_nCAS,
-	output        SDRAM2_nRAS,
-	output        SDRAM2_nWE,
-`endif
-
-	input         UART_CTS,
-	output        UART_RTS,
-	input         UART_RXD,
-	output        UART_TXD,
-	output        UART_DTR,
-	input         UART_DSR,
-
-	// Open-drain User port.
-	// 0 - D+/RX
-	// 1 - D-/TX
-	// 2..6 - USR2..USR6
-	// Set USER_OUT to 1 to read from USER_IN.
-	input   [6:0] USER_IN,
-	output  [6:0] USER_OUT,
-
-	input         OSD_STATUS
+	`include "sys/emu_ports.vh"
 );
 
 assign ADC_BUS  = 'Z;
@@ -207,8 +55,8 @@ video_freak video_freak
 (
 	.*,
 	.VGA_DE_IN(vga_de),
-	.ARX((!ar) ? 12'd64 : (ar - 1'd1)),
-	.ARY((!ar) ? 12'd49 : 12'd0),
+	.ARX((!ar) ? (V224_MODE ? 12'd64 : 12'd2048) : (ar - 1'd1)),
+	.ARY((!ar) ? (V224_MODE ? 12'd49 : 12'd1673) : 12'd0),
 	.CROP_SIZE((en216p & vcrop_en) ? 10'd216 : 10'd0),
 	.CROP_OFF(voff),
 	.SCALE(status[41:40])
@@ -293,7 +141,7 @@ wire reset = RESET | buttons[1] | status[0] | cart_download | spc_download | bk_
 // 0         1         2         3          4         5         6
 // 01234567890123456789012345678901 23456789012345678901234567890123
 // 0123456789ABCDEFGHIJKLMNOPQRSTUV 0123456789ABCDEFGHIJKLMNOPQRSTUV
-// XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX X XXXXXXXXXXXXXXXXX XXXX         X
+// XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXXX XXXXXXXX     X
 
 `include "build_id.v"
 parameter CONF_STR = {
@@ -352,7 +200,9 @@ parameter CONF_STR = {
 	"D1P3oE,SuperFX FastROM,Yes,No;",
 	"P3O[63],SA-1 Behavior,Emulator,Accurate;",
 	"D3P3O4,CPU Speed,Normal,Turbo;",
+	"P3OU,Audio Clock,Real,Typical;",
 	"P3OV,Sufami Cart swapping,No,Yes;",
+	"P3oMP,Competition Cart time,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18;",
 	"P3-;",
 	"P3OLM,Initial WRAM,9966(SNES2),00FF(SNES1),55(SD2SNES),FF;",
 	"P3oCD,Initial ARAM,9966(SNES2),00FF(SNES1),55(SD2SNES),FF;",
@@ -401,8 +251,11 @@ wire  [7:0] ioctl_index;
 wire [12:0] joy0,joy1,joy2,joy3,joy4;
 wire [24:0] ps2_mouse;
 wire [10:0] ps2_key;
+wire [15:0] joystick1_rumble;
 
 wire  [7:0] joy0_x,joy0_y,joy1_x,joy1_y;
+
+reg  [7:0] uart_mode;
 
 wire [64:0] RTC;
 
@@ -424,6 +277,7 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1)) hps_io
 	.joystick_2(joy2),
 	.joystick_3(joy3),
 	.joystick_4(joy4),
+	.joystick_0_rumble(status[8] ? 16'h0000 : joystick1_rumble), 
 	.ps2_mouse(ps2_mouse),
 	.ps2_key(ps2_key),
 
@@ -454,6 +308,8 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1)) hps_io
 	.img_readonly(img_readonly),
 	.img_size(img_size),
 
+	.uart_mode(uart_mode),
+
 	.RTC(RTC),
 
 	.gamma_bus(gamma_bus),
@@ -467,6 +323,7 @@ wire       GSU_TURBO = status[18];
 wire       GSU_FASTROM = ~status[46];
 wire       SA1_EMUMODE = ~status[63];
 wire       SUFAMI_SWAP = status[31];
+wire [3:0] CC_TIME = status[57:54];
 wire       BLEND = ~status[16];
 wire [1:0] mouse_mode = status[6:5];
 wire       joy_swap = status[7] | piano;
@@ -567,7 +424,7 @@ always @(posedge clk_sys) begin
 	if (RESET) last_rst <= 0;
 	if (status[0]) last_rst <= 1;
 
-	if (cart_download & ioctl_wr & status[0]) has_bootrom <= 1;
+	if (cart_download) has_bootrom <= 1;
 
 	if(last_rst & ~status[0]) begin
 		osd_btn <= 0;
@@ -609,6 +466,7 @@ main main
 	.GSU_FASTROM(GSU_FASTROM),
 	.SA1_EMUMODE(SA1_EMUMODE),
 	.SUFAMI_SWAP(SUFAMI_SWAP),
+	.CC_DIP({4'b0001,CC_TIME}),
 	
 	.SYSCLKR_CE(SNES_SYSCLKR_CE),
 	.SYSCLKF_CE(SNES_SYSCLKF_CE),
@@ -632,6 +490,7 @@ main main
 	.BSRAM_D(BSRAM_D),			
 	.BSRAM_Q(BSRAM_Q),			
 	.BSRAM_CE_N(BSRAM_CE_N),
+	.BSRAM_OE_N(BSRAM_OE_N),
 	.BSRAM_WE_N(BSRAM_WE_N),
 
 	.WRAM_ADDR(WRAM_ADDR),
@@ -650,6 +509,7 @@ main main
 	.VRAM2_DI(VRAM2_Q),
 	.VRAM2_DO(VRAM2_D),
 	.VRAM2_WE_N(VRAM2_WE_N),
+	.VRAM_OE_N(VRAM_OE_N),
 
 	.ARAM_ADDR(ARAM_ADDR),
 	.ARAM_D(ARAM_D),
@@ -664,12 +524,14 @@ main main
 	.FIELD(FIELD),
 	.INTERLACE(INTERLACE),
 	.HIGH_RES(HIGH_RES),
+	.V224_MODE(V224_MODE),
 	.DOTCLK(DOTCLK_out),
 	
 	.HBLANKn(HBlank_out),
 	.VBLANKn(VBlank_out),
 	.HSYNC(HSYNC_out),
 	.VSYNC(VSYNC_out),
+	.HVCNT_ATZERO(HVCNT_ATZERO),
 
 	.JOY1_DI(JOY1_DI),
 	.JOY2_DI(GUN_MODE ? LG_DO : JOY2_DI),
@@ -679,7 +541,8 @@ main main
 	.JOY1_P6(JOY1_P6),
 	.JOY2_P6(JOY2_P6),
 	.JOY2_P6_in(JOY2_P6_DI),
-	
+	.SNI_JOY(SNI_JOY),
+
 	.EXT_RTC(RTC),
 
 	.GG_EN(status[24]),
@@ -696,6 +559,8 @@ main main
 	.TURBO(status[4] & turbo_allow),
 	.TURBO_ALLOW(turbo_allow),
 	
+	.DSP_FREQ(status[30]),
+	
 `ifdef DEBUG
 	.DBG_BG_EN(DBG_BG_EN),
 	.DBG_CPU_EN(DBG_CPU_EN),
@@ -711,8 +576,13 @@ main main
 	.MSU_TRACK_MISSING(msu_track_missing),
 	.MSU_VOLUME(msu_volume),
 	.MSU_AUDIO_REPEAT(msu_audio_repeat),
+	.MSU_AUDIO_RESUME(msu_audio_resume),
 	.MSU_AUDIO_STOP(msu_audio_stop),
 	.MSU_AUDIO_PLAYING(msu_audio_playing),
+	.MSU_AUDIO_SECTOR(msu_audio_sector),
+	.MSU_RESUME_SECTOR(msu_resume_sector),
+	.MSU_AUDIO_LOOP_INDEX(msu_audio_loop_index),
+	.MSU_RESUME_LOOP_INDEX(msu_resume_loop_index),
 	.MSU_DATA_ADDR(msu_data_addr),
 	.MSU_DATA(msu_data),
 	.MSU_DATA_ACK(msu_data_ack),
@@ -741,15 +611,23 @@ main main
 assign AUDIO_L = audio_l;
 assign AUDIO_R = audio_r;
 
+wire HVCNT_ATZERO;
+
 reg RESET_N = 0;
-reg RFSH = 0;
+reg RESET_REFRESH = 0;
 always @(posedge clk_sys) begin
 	reg [1:0] div;
-	
+
 	div <= div + 1'd1;
-	RFSH <= !div;
-	
-	if (div == 2) RESET_N <= ~reset;
+	RESET_REFRESH <= !div;
+
+	// HV counters keep running during reset for stable video with vsync_adjust=2
+	// Release the reset when HV counters are at zero
+
+	if (reset) begin
+		if (div == 2) RESET_N <= 0;
+	end
+	else if (HVCNT_ATZERO) RESET_N <= 1;
 end
 
 ////////////////////////////  CODES  ///////////////////////////////////
@@ -789,10 +667,10 @@ reg [17:0] mem_fill_addr;
 reg clearing_ram = 0;
 reg mem_fill_wait;
 always @(posedge clk_sys) begin
-	if(~old_downloading & cart_download)
+	if(old_downloading & ~cart_download)
 		clearing_ram <= 1'b1;
 
-	if (&mem_fill_addr) clearing_ram <= 0;
+	if (&mem_fill_addr & mem_fill_wait) clearing_ram <= 0;
 
 	if (clearing_ram) begin
 		mem_fill_wait <= ~mem_fill_wait;
@@ -838,17 +716,60 @@ wire       WRAM_OE_N;
 wire       WRAM_WE_N;
 wire [7:0] WRAM_Q, WRAM_D;
 
+wire[24:0]  SDRAM_SNI_ADDR;
+wire[7:0]   SDRAM_SNI_DATA;
+wire[7:0]   SDRAM_SNI_Q;
+wire        SDRAM_SNI_RD;
+wire        SDRAM_SNI_WR;
+wire        SDRAM_SNI_READY;
+
 wire[24:0] cart_addr_download = ioctl_addr-10'd512;
 wire[23:0] ssbin_addr_download = { 8'hFF, ioctl_addr[15:0] };
 wire[23:0] addr_download = ssbin_download ? ssbin_addr_download : cart_addr_download[23:0];
 
 wire       sdram_download = cart_download | ssbin_download;
 
+reg [23:0] sdram_download_addr;
+reg [15:0] sdram_download_data;
+reg        sdram_download_wr;
+reg        sdram_download_en;
+reg  [1:0] dl_rfs = 0;
+reg  [5:0] dl_idle = 0;
+reg        dl_idle_rfs = 0;
+reg  [1:0] dl_hold = 0;
+reg        dl_wr_pend = 0;
+wire       dl_wr = (ioctl_wr | dl_wr_pend) & ~|dl_hold;
+wire       dl_refresh = dl_rfs[1] | dl_idle_rfs;
+always @(posedge clk_sys) begin
+	dl_rfs <= {dl_rfs[0], cart_download & ioctl_wr & ~|dl_hold};
+	dl_idle_rfs <= 0;
+	if (|dl_hold) dl_hold <= dl_hold - 1'd1;
+	if (~cart_download | ioctl_wr) dl_idle <= 0;
+	else begin
+		dl_idle <= dl_idle + 1'd1;
+		if (&dl_idle) begin
+			dl_idle_rfs <= 1;
+			dl_hold <= 3;
+		end
+	end
+	if (ioctl_wr & |dl_hold) dl_wr_pend <= 1;
+	else if (dl_wr) dl_wr_pend <= 0;
+end
+
+always @(posedge clk_mem) begin
+	if (ioctl_wr) begin
+		sdram_download_addr <= addr_download;
+		sdram_download_data <= ioctl_dout;
+	end
+	sdram_download_wr <= dl_wr;
+	sdram_download_en <= sdram_download;
+end
+
 reg READ_PULSE;
 always @(posedge clk_sys)
 	READ_PULSE <= SNES_SYSCLKR_CE;
 
-wire [15:0] sdr_dout1;
+wire [15:0] sdr_dout1, sdr_sni_dout;
 sdram sdram
 (
 	.SDRAM_CLK(SDRAM_CLK),
@@ -862,59 +783,80 @@ sdram sdram
 	.SDRAM_nRAS(SDRAM_nRAS),
 	.SDRAM_nCAS(SDRAM_nCAS),
 	.SDRAM_CKE(SDRAM_CKE),
-		
+
 	.init(0), //~clock_locked),
 	.clk(clk_mem),
 	
-	.addr0(sdram_download ? addr_download : ROM_ADDR),
-	.din0(sdram_download ? ioctl_dout : ROM_D),
+	.addr0(sdram_download_en ? sdram_download_addr : ROM_ADDR),
+	.din0(sdram_download_en ? sdram_download_data : ROM_D),
 	.dout0(ROM_Q),
-	.rd0(~sdram_download & (RESET_N ? ~ROM_OE_N : RFSH)),
-	.wr0(sdram_download ? ioctl_wr : ~ROM_WE_N),
-	.word0(sdram_download | ROM_WORD),
-	
+
+	.rd0(sdram_download_en ? dl_refresh : clearing_ram ? 1'b0 : !RESET_N ? RESET_REFRESH : ~ROM_OE_N),
+	.wr0(sdram_download_en ? sdram_download_wr : ~ROM_WE_N),
+	.word0(sdram_download_en | ROM_WORD),
+
 	.addr1(clearing_ram ? {7'b0000000,mem_fill_addr} : {7'b0000000,WRAM_ADDR}),
 	.din1(clearing_ram ? {8'h00,wram_fill_data} : {8'h00,WRAM_D}),
+
 	.dout1(sdr_dout1),
+
 	.rd1(clearing_ram ? 1'b0 : ~WRAM_CE_N & ~WRAM_OE_N & READ_PULSE),
 	.wr1(clearing_ram ? mem_fill_we : ~WRAM_CE_N & ~WRAM_WE_N & SNES_SYSCLKF_CE),
-	.rfs1(clearing_ram ? 1'b0 : SNES_REFRESH),
-	.word1(0)
+	.rfs1(sdram_download_en ? dl_refresh : clearing_ram ? 1'b0 : !RESET_N ? RESET_REFRESH : SNES_REFRESH),
+	.word1(0),
+
+	.sni_addr(SDRAM_SNI_ADDR),
+	.sni_din({8'h00,SDRAM_SNI_DATA}),
+	.sni_dout(sdr_sni_dout),
+	.sni_rd_req(SDRAM_SNI_RD),
+	.sni_wr_req(SDRAM_SNI_WR),
+	.sni_ready(SDRAM_SNI_READY),
+	.sni_word(0)
 );
 
 assign WRAM_Q = sdr_dout1[7:0];
+assign SDRAM_SNI_Q = sdr_sni_dout[7:0];
 
+wire        VRAM_OE_N;
+reg         VRAM_OE_N_DELAYED;
+always @(posedge clk_sys)
+	VRAM_OE_N_DELAYED <= VRAM_OE_N;
+	
 wire [15:0] VRAM1_ADDR;
 wire        VRAM1_WE_N;
-wire  [7:0] VRAM1_D, VRAM1_Q;
+wire  [7:0] VRAM1_D;
+wire  [7:0] vram1_q;
 dpram #(15)	vram1
 (
 	.clock(clk_sys),
 	.address_a(VRAM1_ADDR[14:0]),
 	.data_a(VRAM1_D),
 	.wren_a(~VRAM1_WE_N),
-	.q_a(VRAM1_Q),
+	.q_a(vram1_q),
 
 	// clear the RAM on loading
 	.address_b(mem_fill_addr[14:0]),
 	.wren_b(mem_fill_we)
 );
+wire  [7:0] VRAM1_Q = !VRAM_OE_N && !VRAM_OE_N_DELAYED ? vram1_q : '1;
 
 wire [15:0] VRAM2_ADDR;
 wire        VRAM2_WE_N;
-wire  [7:0] VRAM2_D, VRAM2_Q;
+wire  [7:0] VRAM2_D;
+wire  [7:0] vram2_q;
 dpram #(15) vram2
 (
 	.clock(clk_sys),
 	.address_a(VRAM2_ADDR[14:0]),
 	.data_a(VRAM2_D),
 	.wren_a(~VRAM2_WE_N),
-	.q_a(VRAM2_Q),
+	.q_a(vram2_q),
 
 	// clear the RAM on loading
 	.address_b(mem_fill_addr[14:0]),
 	.wren_b(mem_fill_we)
 );
+wire  [7:0] VRAM2_Q = !VRAM_OE_N && !VRAM_OE_N_DELAYED ? vram2_q : '1; 
 
 wire [15:0] ARAM_ADDR;
 wire        ARAM_CE_N;
@@ -937,16 +879,21 @@ dpram_dif #(16,8,15,16) aram
 localparam  BSRAM_BITS = 18; // 256Kbyte
 wire [19:0] BSRAM_ADDR;
 wire        BSRAM_CE_N;
-wire        BSRAM_WE_N;
+wire        BSRAM_OE_N, BSRAM_WE_N;
 wire  [7:0] BSRAM_Q, BSRAM_D;
+wire [19:0] BSRAM_SNI_ADDR;
+wire        BSRAM_SNI_RD, BSRAM_SNI_WR;
+wire [7:0]  BSRAM_SNI_D;
+wire        BSRAM_SNI_READY = (BSRAM_SNI_RD | BSRAM_SNI_WR) & (BSRAM_CE_N | (BSRAM_OE_N & BSRAM_WE_N));
+
 dpram_dif #(BSRAM_BITS,8,BSRAM_BITS-1,16) bsram 
 (
 	.clock(clk_sys),
 
 	//Thrash the BSRAM upon ROM loading
-	.address_a(clearing_ram ? mem_fill_addr[BSRAM_BITS-1:0] : BSRAM_ADDR[BSRAM_BITS-1:0]),
-	.data_a(clearing_ram ? 8'hFF : BSRAM_D),
-	.wren_a(clearing_ram ? mem_fill_we : ~BSRAM_CE_N & ~BSRAM_WE_N),
+	.address_a(clearing_ram ? mem_fill_addr[BSRAM_BITS-1:0] : BSRAM_SNI_READY ? BSRAM_SNI_ADDR : BSRAM_ADDR[BSRAM_BITS-1:0]),
+	.data_a(clearing_ram ? 8'hFF : BSRAM_SNI_READY ? BSRAM_SNI_D : BSRAM_D),
+	.wren_a(clearing_ram ? mem_fill_we : BSRAM_SNI_READY ? BSRAM_SNI_WR : ~BSRAM_CE_N & ~BSRAM_WE_N),
 	.q_a(BSRAM_Q),
 
 	.address_b({sd_lba[BSRAM_BITS-10:0],sd_buff_addr}),
@@ -983,7 +930,7 @@ reg  HSync, HSYNC;
 reg  VSync, VSYNC;
 reg  HBlank;
 reg  VBlank;
-wire HIGH_RES;
+wire HIGH_RES,V224_MODE;
 reg  DOTCLK;
 
 reg interlace;
@@ -1033,18 +980,76 @@ video_mixer #(.LINE_LENGTH(520), .GAMMA(1)) video_mixer
 ////////////////////////////  I/O PORTS  ////////////////////////////////
 
 assign {UART_RTS, UART_DTR} = 1;
-wire [15:0] uart_data;
+
+wire piano = status[43] & (uart_mode == 3);
+reg last_piano = 1'b0;
+always @(posedge clk_sys) last_piano <= piano;
+reg piano_tdata_i;
+reg sni_tdata_i;
+wire [15:0] piano_data_i;
+wire [15:0] sni_data_i;
+wire [15:0] data_o;
+wire rbf;
+wire txint;
+wire rxint;
+
+uart uart(
+	.clk(clk_sys),
+	.reset(reset || (piano ^ last_piano)),
+	.midi_speed_sel(piano),
+	.tdata_i(piano ? piano_tdata_i : sni_tdata_i),
+	.data_i(piano ? piano_data_i : sni_data_i),
+	.data_o(data_o),
+	.uartbrk(1'b0),//reset),
+	.rbfmirror(rbf),
+	.txint(txint),
+	.rxint(rxint),
+	.txd(UART_TXD),
+	.rxd(UART_RXD)
+);
+
 wire piano_joypad_do;
-wire piano = status[43];
 miraclepiano miracle(
 	.clk(clk_sys),
 	.reset(reset || !piano),
 	.strobe(JOY_STRB),
 	.joypad_o(piano_joypad_do),
 	.joypad_clock(JOY1_CLK),
-	.data_o(uart_data),
-	.txd(UART_TXD),
-	.rxd(UART_RXD)
+	.txint(txint),
+	.rxint(rxint),
+	.tdata_i(piano_tdata_i),
+	.tdata_m(piano_data_i),
+	.rdata_m(data_o)
+);
+
+wire [63:0] SNI_JOY;
+sni sni(
+	.clk(clk_sys),
+	.reset(reset || uart_mode != 6),
+	.vblank(VBlank),
+
+	.sdram_addr(SDRAM_SNI_ADDR),
+	.sdram_data(SDRAM_SNI_DATA),
+	.sdram_q(SDRAM_SNI_Q),
+	.sdram_rd_req(SDRAM_SNI_RD),
+	.sdram_wr_req(SDRAM_SNI_WR),
+	.sdram_ready(SDRAM_SNI_READY),
+
+	.bsram_addr(BSRAM_SNI_ADDR),
+	.bsram_q(BSRAM_Q),
+	.bsram_rd(BSRAM_SNI_RD),
+	.bsram_wr(BSRAM_SNI_WR),
+	.bsram_data(BSRAM_SNI_D),
+	.bsram_ready(BSRAM_SNI_READY),
+
+	.joypad(SNI_JOY),
+
+	.rbf(rbf),
+	.txint(txint),
+	.rxint(rxint),
+	.tdata_i(sni_tdata_i),
+	.tdata_m(sni_data_i),
+	.rdata_m(data_o)
 );
 wire [1:0] JOY1_DO = piano ? {1'b1,piano_joypad_do} : JOY1_DO_t;
 
@@ -1063,6 +1068,7 @@ ioport port1
 	.PORT_DO(JOY1_DO_t),
 
 	.JOYSTICK1((joy_swap ^ raw_serial) ? joy1 : joy0),
+	.JOYSTICK1_RUMBLE(joystick1_rumble),
 
 	.MOUSE(ps2_mouse),
 	.MOUSE_EN(mouse_mode[0])
@@ -1145,9 +1151,6 @@ assign USER_OUT[2] = 1'b1;
 assign USER_OUT[5] = 1'b1;
 assign USER_OUT[6] = 1'b1;
 
-wire  [1:0] datajoy0_DI = snac_p2 ? {1'b1, USER_IN[6]} : JOY1_DO;
-wire  [1:0] datajoy1_DI = snac_p2 ? {USER_IN[2], USER_IN[6]} : JOY2_DO;
-
 // JOYX_DO[0] is P4, JOYX_DO[1] is P5
 wire [1:0] JOY1_DI;
 wire [1:0] JOY2_DI;
@@ -1167,10 +1170,17 @@ always_comb begin
 		USER_OUT[0] = JOY_STRB;
 		USER_OUT[1] = joy_swap ? ~JOY2_CLK : ~JOY1_CLK;
 		USER_OUT[3] = joy_swap ? ~JOY1_CLK : ~JOY2_CLK;
-		USER_OUT[4] = joy_swap ? JOY2_P6 : snac_p2 ? JOY2_P6 : JOY1_P6;
-		JOY1_DI = joy_swap ? datajoy0_DI : snac_p2 ? {1'b1, USER_IN[5]} : {USER_IN[2], USER_IN[5]};
-		JOY2_DI = joy_swap ? {USER_IN[2], USER_IN[5]} : datajoy1_DI;		
-		JOY2_P6_DI = joy_swap ? USER_IN[4] : snac_p2 ? USER_IN[4] : (LG_P6_out | !GUN_MODE);
+		if (snac_p2) begin
+			USER_OUT[4] = joy_swap ? JOY1_P6 : JOY2_P6;
+			JOY1_DI = joy_swap ? {1'b1, USER_IN[6]} : {1'b1, USER_IN[5]};
+			JOY2_DI = joy_swap ? {USER_IN[2], USER_IN[5]} : {USER_IN[2], USER_IN[6]};
+			JOY2_P6_DI = USER_IN[4];
+		end else begin
+			USER_OUT[4] = joy_swap ? JOY2_P6 : JOY1_P6;
+			JOY1_DI = joy_swap ? JOY1_DO : {USER_IN[2], USER_IN[5]};
+			JOY2_DI = joy_swap ? {USER_IN[2], USER_IN[5]} : JOY2_DO;
+			JOY2_P6_DI = joy_swap ? USER_IN[4] : (LG_P6_out | !GUN_MODE);
+		end
 	end else begin
 		USER_OUT[0] = 1'b1;
 		USER_OUT[1] = 1'b1;
@@ -1216,11 +1226,12 @@ reg  bk_loading = 0;
 reg  bk_state   = 0;
 wire [31:0] sd_lba_end = rom_type[7:4] == 4'h2 && rom_type[3] ? {ram_mask[23:9],1'b1} : ram_mask[23:9];//For Sufami with B cart, it's double size
 always @(posedge clk_sys) begin
-	reg old_load = 0, old_save = 0, old_ack;
+	reg old_load = 0, old_save = 0, old_ack, old_clearing = 0;
 
 	old_load <= bk_load & bk_ena;
 	old_save <= bk_save & bk_ena;
 	old_ack  <= sd_ack;
+	old_clearing <= clearing_ram;
 
 	if(~old_ack & sd_ack) {sd_rd, sd_wr} <= 0;
 
@@ -1232,7 +1243,7 @@ always @(posedge clk_sys) begin
 			sd_rd <=  bk_load;
 			sd_wr <= ~bk_load;
 		end
-		if(old_downloading & ~cart_download & |img_size & bk_ena) begin
+		if(old_clearing & ~clearing_ram & |img_size & bk_ena) begin
 			bk_state <= 1;
 			bk_loading <= 1;
 			sd_lba <= 0;
@@ -1318,11 +1329,15 @@ wire  [7:0] msu_volume;
 wire        msu_audio_repeat;
 wire        msu_audio_playing;
 wire        msu_audio_stop;
+wire        msu_audio_resume;
 
 wire        msu_audio_ack;
 wire        msu_audio_req;
 wire        msu_audio_seek;
 wire [21:0] msu_audio_sector;
+wire [21:0] msu_resume_sector;
+wire [31:0] msu_audio_loop_index;
+wire [31:0] msu_resume_loop_index;
 
 wire [15:0] msu_l;
 wire [15:0] msu_r;
@@ -1337,10 +1352,11 @@ msu_audio msu_audio
 	.ctl_volume(msu_volume),
 	.ctl_stop(msu_audio_stop),
 	.ctl_play(msu_audio_playing),
+	.ctl_resume(msu_audio_resume),
 	.ctl_repeat(msu_audio_repeat),
 
 	.track_size(msu_audio_size),
-	.track_processing(msu_track_missing | msu_track_mounting | msu_track_request),
+	.track_processing(msu_track_request),
 
 	.audio_download(msu_audio_download),
 	.audio_data(ioctl_dout),
@@ -1350,6 +1366,9 @@ msu_audio msu_audio
 	.audio_sector(msu_audio_sector),
 	.audio_req(msu_audio_req),
 	.audio_seek(msu_audio_seek),
+	.resume_sector(msu_resume_sector),
+	.audio_loop_index(msu_audio_loop_index),
+	.resume_loop_index(msu_resume_loop_index),
 
 	.audio_l(msu_l),
 	.audio_r(msu_r)

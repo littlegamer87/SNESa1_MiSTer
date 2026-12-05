@@ -57,10 +57,12 @@ module main (
 	input             GSU_FASTROM,
 	input             SA1_EMUMODE,
 	input             SUFAMI_SWAP,
+	input       [7:0] CC_DIP,
 
 	input             BLEND,
 	input             PAL,
 	output            HIGH_RES,
+	output            V224_MODE,
 	output            FIELD,
 	output            INTERLACE,
 	output            DOTCLK,
@@ -71,6 +73,7 @@ module main (
 	output            VBLANKn,
 	output            HSYNC,
 	output            VSYNC,
+	output            HVCNT_ATZERO,
 
 	input       [1:0] JOY1_DI,
 	input       [1:0] JOY2_DI,
@@ -80,6 +83,7 @@ module main (
 	output            JOY1_P6,
 	output            JOY2_P6,
 	input             JOY2_P6_in,
+	output reg [63:0] SNI_JOY,
 
 	input      [64:0] EXT_RTC,
 
@@ -99,6 +103,8 @@ module main (
 
 	input             TURBO,
 	output            TURBO_ALLOW,
+	
+	input             DSP_FREQ,
 
 	output     [15:0] MSU_TRACK_NUM,
 	output            MSU_TRACK_REQUEST,
@@ -107,7 +113,12 @@ module main (
 	output      [7:0] MSU_VOLUME,
 	input             MSU_AUDIO_STOP,
 	output            MSU_AUDIO_REPEAT,
+	output            MSU_AUDIO_RESUME,
 	output            MSU_AUDIO_PLAYING,
+	input      [21:0] MSU_AUDIO_SECTOR,
+	output     [21:0] MSU_RESUME_SECTOR,
+	input      [31:0] MSU_AUDIO_LOOP_INDEX,
+	output     [31:0] MSU_RESUME_LOOP_INDEX,
 	output     [31:0] MSU_DATA_ADDR,
 	input       [7:0] MSU_DATA,
 	input             MSU_DATA_ACK,
@@ -228,12 +239,14 @@ SNES SNES
 	.joy1_p6(JOY1_P6),
 	.joy2_p6(JOY2_P6),
 	.joy2_p6_in(JOY2_P6_in),
+	.sni_joy(SNI_JOY),
 
 	.blend(BLEND),
 	.pal(PAL),
 	.high_res(HIGH_RES),
 	.field_out(FIELD),
 	.interlace(INTERLACE),
+	.v224_mode(V224_MODE),
 	.dotclk(DOTCLK),
 
 	.rgb_out({B,G,R}),
@@ -241,6 +254,7 @@ SNES SNES
 	.vde(VBLANKn),
 	.hsync(HSYNC),
 	.vsync(VSYNC),
+	.hvcnt_atzero(HVCNT_ATZERO),
 
 	.gg_en(GG_EN),
 	.gg_code(GG_CODE),
@@ -266,6 +280,8 @@ SNES SNES
 	.DBG_CPU_EN(DBG_CPU_EN),
 	
 	.turbo(TURBO),
+	
+	.dsp_freq(DSP_FREQ),
 
 	.audio_l(AUDIO_L),
 	.audio_r(AUDIO_R)
@@ -305,8 +321,13 @@ MSU MSU
 
 	.status_track_missing(MSU_TRACK_MISSING),
 	.status_audio_repeat(MSU_AUDIO_REPEAT),
+	.audio_resume(MSU_AUDIO_RESUME),
 	.status_audio_playing(MSU_AUDIO_PLAYING),
 	.audio_stop(MSU_AUDIO_STOP),
+	.audio_sector(MSU_AUDIO_SECTOR),
+	.resume_sector(MSU_RESUME_SECTOR),
+	.audio_loop_index(MSU_AUDIO_LOOP_INDEX),
+	.resume_loop_index(MSU_RESUME_LOOP_INDEX),
 
 	.volume(MSU_VOLUME)
 );
@@ -378,6 +399,8 @@ DSP_LHRomMap #(.USE_DSPn(USE_DSPn)) DSP_LHRomMap
 	.bsram_mask(RAM_MASK),
 
 	.ext_rtc(EXT_RTC),
+	
+	.cc_dip(CC_DIP),
 
 	.ss_busy(SS_BUSY),
 	.ss_ram_a(SS_EXT_ADDR[11:0]),
@@ -456,10 +479,27 @@ CX4Map CX4Map
 	.map_active(MAP_ACTIVE[0]),
 	.map_ctrl(ROM_TYPE),
 	.rom_mask(ROM_MASK),
-	.bsram_mask(RAM_MASK)
+	.bsram_mask(RAM_MASK),
+
+	.ss_busy   (SS_BUSY),
+	.ss_wr     (SS_BUSY & SS_CX4_SEL & ~CPUWR_N),
+	.ss_do     (SS_CX4_DO_REG),
+
+	.ss_cache_a  (SS_EXT_ADDR[9:0]),
+	.ss_cache_sel(SS_CX4_CACHE_SEL),
+	.ss_cache_di (SS_DO),
+	.ss_cache_do (SS_CX4_DO_CACHE),
+
+	.ss_idle     (SS_CX4_IDLE)
 );
-end else
+end else begin
 assign MAP_ACTIVE[0] = 0;
+// Stub CX4Map SS readback wires when CX4 is compiled out so the
+// SS_CX4_DI mux does not read undriven nets in the USE_CX4==0 config.
+assign SS_CX4_DO_REG = 8'h00;
+assign SS_CX4_DO_CACHE = 8'h00;
+assign SS_CX4_IDLE = 1'b1;   // not a CX4 cart -> never holds the snapshot
+end
 endgenerate
 
 wire [7:0]  SDD_DO;
@@ -883,6 +923,16 @@ wire        SS_BSRAM_SEL;
 wire        SS_DSPN_REGS_SEL, SS_DSPN_RAM_SEL;
 wire        SS_GSU_SEL;
 
+wire  [7:0] SS_CX4_DO_REG;
+wire  [7:0] SS_CX4_DO_CACHE;
+wire  [7:0] SS_CX4_DI;
+wire        SS_CX4_SEL;
+wire        SS_CX4_CACHE_SEL;
+wire        SS_CX4_IDLE;
+assign SS_CX4_DI = SS_CX4_CACHE_SEL ? SS_CX4_DO_CACHE : SS_CX4_DO_REG;
+// Hold the snapshot until the CX4 is idle (only when a CX4 cart is active).
+wire        CX4_SS_OK = ~MAP_ACTIVE[0] | SS_CX4_IDLE;
+
 
 generate
 if (USE_SS == 1'b1) begin
@@ -945,6 +995,11 @@ savestates ss
 	.gsu_regs_sel(SS_GSU_SEL),
 	.gsu_di(SS_GSU_DI),
 
+	.cx4_regs_sel(SS_CX4_SEL),
+	.cx4_di(SS_CX4_DI),
+	.cx4_cache_sel(SS_CX4_CACHE_SEL),
+	.cx4_ss_ok(CX4_SS_OK),
+
 	.sa1_active(MAP_ACTIVE[3]),
 	.sa1_a(SA1_P65_A),
 	.sa1_di(SA1_P65_DO),
@@ -973,13 +1028,15 @@ end else begin
 	assign SS_DSPN_REGS_SEL = 0;
 	assign SS_DSPN_RAM_SEL = 0;
 	assign SS_GSU_SEL = 0;
+	assign SS_CX4_SEL = 0;
+	assign SS_CX4_CACHE_SEL = 0;
 	assign SS_DO_OVR = 0;
 	assign SS_ROM_OVR = 0;
 	assign SS_BUSY = 0;
 end
 endgenerate
 
-assign SS_AVAIL = ~|{ROM_TYPE[7:4]} | MAP_ACTIVE[3] | (ROM_TYPE[7:6] == 2'b10) | MAP_ACTIVE[2]; // Basic carts + SA1 + DSPn + GSU
+assign SS_AVAIL = ~|{ROM_TYPE[7:4]} | MAP_ACTIVE[3] | (ROM_TYPE[7:6] == 2'b10) | MAP_ACTIVE[2] | MAP_ACTIVE[0]; // Basic carts + SA1 + DSPn + GSU + CX4
 
 assign TURBO_ALLOW = ~(MAP_ACTIVE[3] | MAP_ACTIVE[1] | SS_BUSY);
 

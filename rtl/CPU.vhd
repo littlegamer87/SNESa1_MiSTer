@@ -40,8 +40,12 @@ entity SCPU is
 		JOY_STRB			: out std_logic;
 		JOY1_CLK			: out std_logic;
 		JOY2_CLK			: out std_logic;
+        -- Mirror of $4218-421F for SNI, automatically latched at the end of auto read
+		SNI_JOY			: out std_logic_vector(63 downto 0);
 
 		TURBO				: in std_logic;
+		
+		SS_BUSY			: in std_logic := '0';
 		
 		DBG_CPU_EN		: in std_logic
 	);
@@ -112,6 +116,7 @@ architecture rtl of SCPU is
 	signal VTIME : std_logic_vector(8 downto 0);
 	signal MDMAEN : std_logic_vector(7 downto 0);
 	signal HDMAEN : std_logic_vector(7 downto 0);
+	signal HDMAEN_PEND : std_logic_vector(7 downto 0);
 	signal MEMSEL : std_logic;
 	signal RDDIV, RDMPY : std_logic_vector(15 downto 0);
 
@@ -862,6 +867,7 @@ begin
 		if RST_N = '0' then
 			MDMAEN <= (others => '0');
 			HDMAEN <= (others => '0');
+			HDMAEN_PEND <= (others => '0');
 			
 			DMAP <= (others => (others => '1'));
 			BBAD <= (others => (others => '1'));
@@ -885,13 +891,24 @@ begin
 			DS <= DS_IDLE;
 			HDS <= HDS_IDLE;
 		elsif rising_edge(CLK) then
+			--before the write decode so a CPU write to $420C wins
+			if FALLING_VBLANK = '1' and HDMAEN_PEND /= x"00" and SS_BUSY = '0' then
+				HDMAEN <= HDMAEN_PEND;
+				HDMAEN_PEND <= (others => '0');
+			end if;
 			if P65_R_WN = '0' and IO_SEL = '1' and INT_CLKF_CE = '1' then
 				if P65_A(15 downto 8) = x"42" then
 					case P65_A(7 downto 0) is
 						when x"0B" =>
 							MDMAEN <= P65_DO;
 						when x"0C" =>
-							HDMAEN <= P65_DO;
+							--savestate restore waits for HDMA init to reload the tables
+							if SS_BUSY = '1' and P65_DO /= x"00" then
+								HDMAEN_PEND <= P65_DO;
+							else
+								HDMAEN <= P65_DO;
+								HDMAEN_PEND <= (others => '0');
+							end if;
 						when others => null;
 					end case;
 				elsif P65_A(15 downto 7) = x"43"&"0" then
@@ -1161,7 +1178,7 @@ begin
 		end if;
 	end process;
 
-	DMA_CH_EN <= HDMA_CH_EN and HDMA_CH_WORK when HDMA_RUN = '1' else MDMAEN;
+	DMA_CH_EN <= HDMA_CH_WORK and HDMA_CH_RUN and HDMA_CH_DO when HDMA_RUN = '1' else MDMAEN;
 	DMA_CH <= GetDMACh(DMA_CH_EN);
 
 	process( RST_N, CLK )
@@ -1256,6 +1273,7 @@ begin
 			JOYRD_BUSY <= '0';
 			AUTO_JOY_STRB <= '0';
 			AUTO_JOY_CLK <= '0';
+			SNI_JOY <= (others => '0');
 		elsif rising_edge(CLK) then
 			if ENABLE = '1' and CLK4_CE_R = '1' then
 				JOY_POLL_CLK <= JOY_POLL_CLK + 1;
@@ -1287,6 +1305,7 @@ begin
 								if JOY_POLL_CNT = 15 then
 									JOYRD_BUSY <= '0';
 									JOY_POLL_STRB <= '0';
+									SNI_JOY <= JOY4_DATA & JOY3_DATA & JOY2_DATA & JOY1_DATA;
 								end if;
 							end if;
 						end if;

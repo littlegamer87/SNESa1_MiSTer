@@ -5,8 +5,9 @@ A fork of the MiSTer SNES core with patches to the SA-1 implementation to mimic 
 Original SNES core written by [srg320](https://github.com/srg320) and many contributors
 
 ## Differences
-* SA-1 math operations return results after one clock cycle for early read compatibility
-* SA-1 internal registers are now accessible from the SNES CPU    
+* SA-1 math results are available early for read compatibility: multiply/MAC on the next SA-1 cycle, division within 3 SA-1 cycles (hardware: 5-6)
+* SA-1 division rounds like emulators (floored, remainder always positive) and divide by zero returns 0
+* SA-1 internal registers are accessible from the SNES CPU (writes to $2209-$225B, reads of $2301-$230D)
 * BW-RAM and I-RAM write protection disabled by default*
 * New OSD option under the **Hardware** menu to toggle SA-1 behavior: **Emulator** (default) vs. **Accurate**
 

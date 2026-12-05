@@ -70,6 +70,7 @@ entity SNES is
 		VDE			: out std_logic;
 		HSYNC			: out std_logic;
 		VSYNC			: out std_logic;
+		HVCNT_ATZERO	: out std_logic;
 
 		JOY1_DI		: in std_logic_vector(1 downto 0);
 		JOY2_DI		: in std_logic_vector(1 downto 0);
@@ -79,6 +80,7 @@ entity SNES is
 		JOY1_P6		: out std_logic;
 		JOY2_P6		: out std_logic;
 		JOY2_P6_in	: in std_logic;
+		SNI_JOY     : out std_logic_vector(63 downto 0);
 
 		LRCK			: out std_logic;
 		BCK			: out std_logic;
@@ -105,6 +107,8 @@ entity SNES is
 		SS_PPU_DO   : out std_logic_vector(7 downto 0);
 
 		TURBO			: in std_logic;
+		
+		DSP_FREQ		: in std_logic;
 		
 		DBG_BG_EN	: in std_logic_vector(4 downto 0);
 		DBG_CPU_EN	: in std_logic;
@@ -248,8 +252,10 @@ begin
 		JOY_STRB		=> JOY_STRB,
 		JOY1_CLK		=> JOY1_CLK,
 		JOY2_CLK		=> JOY2_CLK,
+		SNI_JOY		=> SNI_JOY,
 
 		TURBO			=> TURBO,
+		SS_BUSY		=> SS_BUSY,
 		DBG_CPU_EN	=> DBG_CPU_EN
 	);
 
@@ -348,7 +354,8 @@ begin
 		VDE			=> VDE,
 		HSYNC			=> HSYNC,
 		VSYNC			=> VSYNC,
-		
+		HVCNT_ATZERO	=> HVCNT_ATZERO,
+
 		BG_EN			=> DBG_BG_EN,
 
 		SS_A		=> INT_CA(7 downto 0),
@@ -404,6 +411,8 @@ begin
 		RST_N			=> RST_N,
 		ENABLE		=> DSP_EN,
 		PAL			=> PAL,
+		
+		FREQ			=> DSP_FREQ,
 				
 		SMP_EN_F  	=> SMP_EN_F,
 		SMP_EN_R    => SMP_EN_R,

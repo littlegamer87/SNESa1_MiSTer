@@ -1,41 +1,101 @@
-library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+-- ============================================================================
+--
+-- SA1DIV.vhd
+-- (C) 2026 Alexey Melnikov
+--
+-- ============================================================================
 
-entity SA1DIV is
-    port (
-        numer    : in  std_logic_vector(15 downto 0);
-        denom    : in  std_logic_vector(15 downto 0);
-        quotient : out std_logic_vector(15 downto 0);
-        remain   : out std_logic_vector(15 downto 0)
-    );
-end entity;
+library IEEE;
+use IEEE.STD_LOGIC_1164.ALL;
+use IEEE.NUMERIC_STD.ALL;
 
-architecture rtl of SA1DIV is
-begin
-    process(numer, denom)
-        variable numer_s  : signed(15 downto 0);
-        variable denom_u  : unsigned(15 downto 0);
-        variable quot_s   : signed(15 downto 0);
-        variable remain_u : unsigned(15 downto 0);
-    begin
-        numer_s := signed(numer);
-        denom_u := unsigned(denom);
+ENTITY SA1DIV IS
+	PORT
+	(
+		clock    : IN  STD_LOGIC;
+		run      : IN  STD_LOGIC;
+		denom    : IN  STD_LOGIC_VECTOR (15 DOWNTO 0);
+		numer    : IN  STD_LOGIC_VECTOR (15 DOWNTO 0);
+		quotient : OUT STD_LOGIC_VECTOR (15 DOWNTO 0);
+		remain   : OUT STD_LOGIC_VECTOR (15 DOWNTO 0)
+	);
+END SA1DIV;
 
-        if denom_u = 0 then
-            if numer_s < 0 then
-                quot_s   := to_signed(1, 16);
-                remain_u := unsigned(-numer_s);
-            else
-                quot_s   := to_signed(-1, 16);
-                remain_u := unsigned(numer_s);
-            end if;
-        else
-            quot_s   := numer_s / signed(denom_u);
-            remain_u := unsigned(numer_s mod signed(denom_u));
-        end if;
+ARCHITECTURE rtl OF SA1DIV IS
 
-        quotient <= std_logic_vector(quot_s);
-        remain   <= std_logic_vector(remain_u);
-    end process;
-end architecture;
+	SIGNAL dividend_neg : STD_LOGIC := '0';
+	SIGNAL denom_r      : UNSIGNED(16 DOWNTO 0) := (OTHERS => '0');
+	SIGNAL cnt          : UNSIGNED(2 DOWNTO 0)  := (OTHERS => '0');
+	SIGNAL run_r        : STD_LOGIC;
+
+BEGIN
+
+	PROCESS (clock)
+		VARIABLE Q : UNSIGNED(15 DOWNTO 0);
+		VARIABLE R : UNSIGNED(16 DOWNTO 0);
+	BEGIN
+		IF rising_edge(clock) THEN
+			R := R(15 DOWNTO 0) & Q(15);
+			IF R >= denom_r THEN
+				R := R - denom_r;
+				Q := Q(14 DOWNTO 0) & '1';
+			ELSE
+				Q := Q(14 DOWNTO 0) & '0';
+			END IF;
+
+			R := R(15 DOWNTO 0) & Q(15);
+			IF R >= denom_r THEN
+				R := R - denom_r;
+				Q := Q(14 DOWNTO 0) & '1';
+			ELSE
+				Q := Q(14 DOWNTO 0) & '0';
+			END IF;
+
+			R := R(15 DOWNTO 0) & Q(15);
+			IF R >= denom_r THEN
+				R := R - denom_r;
+				Q := Q(14 DOWNTO 0) & '1';
+			ELSE
+				Q := Q(14 DOWNTO 0) & '0';
+			END IF;
+
+			R := R(15 DOWNTO 0) & Q(15);
+			IF R >= denom_r THEN
+				R := R - denom_r;
+				Q := Q(14 DOWNTO 0) & '1';
+			ELSE
+				Q := Q(14 DOWNTO 0) & '0';
+			END IF;
+
+			IF cnt /= 7 THEN
+				cnt <= cnt + 1;
+			END IF;
+			
+			IF cnt = 3 THEN
+				IF dividend_neg = '1' THEN
+					quotient <= STD_LOGIC_VECTOR((NOT Q) + 1);
+				ELSE
+					quotient <= STD_LOGIC_VECTOR(Q);
+				END IF;
+
+				remain   <= STD_LOGIC_VECTOR(R(15 DOWNTO 0));
+			END IF;
+			
+			run_r <= run;
+			IF run_r = '0' AND run = '1' THEN
+				dividend_neg <= numer(15);
+				IF numer(15) = '1' THEN
+					Q := (NOT UNSIGNED(numer)) + 1;
+				ELSE
+					Q := UNSIGNED(numer);
+				END IF;
+				denom_r <= UNSIGNED('0' & denom);
+
+				R       := (OTHERS => '0');
+				cnt     <= (OTHERS => '0');
+			END IF;
+
+		END IF;
+	END PROCESS;
+
+END rtl;
